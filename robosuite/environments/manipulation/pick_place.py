@@ -211,6 +211,7 @@ class PickPlace(SingleArmEnv):
 
         # whether to use ground-truth object states
         self.use_object_obs = use_object_obs
+        self.start_pos = None
 
         super().__init__(
             robots=robots,
@@ -656,6 +657,16 @@ class PickPlace(SingleArmEnv):
 
             # Loop through all objects and reset their positions
             for obj_pos, obj_quat, obj in object_placements.values():
+                if self.start_pos is not None and "can" in obj.name.lower():
+                    # If user gave 2D [x,y], preserve the Z height from the sampler
+                    if len(self.start_pos) == 2:
+                        obj_pos = list(obj_pos)
+                        obj_pos[0] = self.start_pos[0]
+                        obj_pos[1] = self.start_pos[1]
+                        obj_pos = tuple(obj_pos)
+                    # If user gave 3D [x,y,z], overwrite everything
+                    elif len(self.start_pos) == 3:
+                        obj_pos[:] = self.start_pos
                 # Set the visual object body locations
                 if "visual" in obj.name.lower():
                     self.sim.model.body_pos[self.obj_body_id[obj.name]] = obj_pos
@@ -672,6 +683,7 @@ class PickPlace(SingleArmEnv):
         obj_names = {obj.name for obj in self.objects}
         if self.single_object_mode == 1:
             self.obj_to_use = random.choice(list(obj_names))
+            print(f"PickPlace single object mode: using {self.obj_to_use}")
             for obj_type, i in self.object_to_id.items():
                 if obj_type.lower() in self.obj_to_use.lower():
                     self.object_id = i
