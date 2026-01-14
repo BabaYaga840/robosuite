@@ -653,20 +653,40 @@ class PickPlace(SingleArmEnv):
         if not self.deterministic_reset:
 
             # Sample from the placement initializer for all objects
+            sampler = self.placement_initializer.samplers["CollisionObjectSampler"]
+
+            # If the user has set a specific start position
+            if self.start_pos is not None:
+                # 1. Set the range to exactly the value provided by the user
+                #    The sampler calculates: position = sample(range) + reference_pos
+                #    So if start_pos is (0,0), it will be exactly at reference_pos (Bin Center).
+                x, y = self.start_pos[0], self.start_pos[1]
+                sampler.x_range = [x, x]
+                sampler.y_range = [y, y]
+
+                # 2. IMPORTANT: Disable boundary checks. 
+                #    Otherwise, the sampler tries to fit the object radius inside the [x, x] range,
+                #    resulting in invalid min > max logic and weird jitter.
+                sampler.ensure_object_boundary_in_range = False
+                sampler.ensure_valid_placement = False # Optional: disable overlap checks if you want to force it
+                sampler.rotation = 0.0  # Optional: force upright orientation
+
+            else:
+                # Restore default random behavior if start_pos is cleared
+                bin_x_half = self.model.mujoco_arena.table_full_size[0] / 2 - 0.05
+                bin_y_half = self.model.mujoco_arena.table_full_size[1] / 2 - 0.05
+                sampler.x_range = [-bin_x_half, bin_x_half]
+                sampler.y_range = [-bin_y_half, bin_y_half]
+                sampler.ensure_object_boundary_in_range = True
+                sampler.ensure_valid_placement = True
+                sampler.rotation = None
+            # --- END OF FIX ---
+
+            # Sample from the placement initializer for all objects
             object_placements = self.placement_initializer.sample()
 
             # Loop through all objects and reset their positions
             for obj_pos, obj_quat, obj in object_placements.values():
-                if self.start_pos is not None and "can" in obj.name.lower():
-                    # If user gave 2D [x,y], preserve the Z height from the sampler
-                    if len(self.start_pos) == 2:
-                        obj_pos = list(obj_pos)
-                        obj_pos[0] = self.start_pos[0]
-                        obj_pos[1] = self.start_pos[1]
-                        obj_pos = tuple(obj_pos)
-                    # If user gave 3D [x,y,z], overwrite everything
-                    elif len(self.start_pos) == 3:
-                        obj_pos[:] = self.start_pos
                 # Set the visual object body locations
                 if "visual" in obj.name.lower():
                     self.sim.model.body_pos[self.obj_body_id[obj.name]] = obj_pos
